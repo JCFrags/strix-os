@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOTFS_DIR="${SCRIPT_DIR}"
 OUTPUT_IMG="${ROOTFS_DIR}/out/strix-os-rootfs.erofs"
 MEM_GIB=128
-HEADROOM_GIB=8
+HEADROOM_GIB=4
 DRY_RUN=0
 CHECK_ONLY=0
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1700000000}"
@@ -40,7 +40,7 @@ Options:
   --check               Validate required rootfs files and TTM calculation only.
   --output <path>       Output EROFS image path (default: rootfs/out/strix-os-rootfs.erofs).
   --mem-gib <N>         Target host RAM in GiB (default: 128).
-  --headroom-gib <N>    OS memory headroom in GiB (default: 8).
+  --headroom-gib <N>    OS memory headroom in GiB (default: 4).
   -h, --help            Show this help message.
 EOF
 }
