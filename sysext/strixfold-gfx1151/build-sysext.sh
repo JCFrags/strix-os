@@ -140,6 +140,13 @@ main() {
         "${STAGE_DIR}/usr/lib/extension-release.d"
 
     write_extension_release "${STAGE_DIR}/${EXT_RELEASE_REL}"
+    cat > "${STAGE_DIR}/${STRIXFOLD_REL_DEST}/defaults.env" <<'EOF'
+# Proven strix-os v3 bare-metal defaults for dual-box gfx1151 StrixFold
+TF_COLL_SLOT_KIB=16384
+TF_COLL_PROXY_STRIPE_KIB=64
+TF_DS_AUX=hip
+TF_DS_GRAPHS=1
+EOF
 
     if [[ "${MODE}" == "dry-run" ]]; then
         log "dry-run: staged metadata in ${STAGE_DIR}"

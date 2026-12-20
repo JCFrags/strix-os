@@ -62,3 +62,25 @@ for uma_file in /sys/class/drm/card*/device/uma/carveout; do
     fi
   fi
 done
+
+# 5. Optional SMU PPT parity via ryzenadj (opt-in via /etc/strix-os/power.conf or env).
+# Bare-metal dual-box A/B showed matching Node 0 (85 W) to Node 1 (120/140/160 W)
+# improves lockstep TP=2 decode by +3.2% and prefill by +1.1% at 53-56 C.
+if [[ -r /etc/strix-os/power.conf ]]; then
+  # shellcheck disable=SC1091
+  source /etc/strix-os/power.conf
+fi
+if [[ "${STRIX_RYZENADJ_ENABLE:-0}" == "1" ]]; then
+  if command -v ryzenadj >/dev/null 2>&1; then
+    stapm="${STRIX_PPT_STAPM_MW:-120000}"
+    fast="${STRIX_PPT_FAST_MW:-160000}"
+    slow="${STRIX_PPT_SLOW_MW:-140000}"
+    if ryzenadj --stapm-limit="${stapm}" --fast-limit="${fast}" --slow-limit="${slow}" >/dev/null 2>&1; then
+      log "applied ryzenadj PPT limits: stapm=${stapm}mW fast=${fast}mW slow=${slow}mW"
+    else
+      log "warning: ryzenadj failed to apply PPT limits"
+    fi
+  else
+    log "info: STRIX_RYZENADJ_ENABLE=1 set, but ryzenadj binary not installed; skipping"
+  fi
+fi
