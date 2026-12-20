@@ -78,6 +78,23 @@ Bundling ROCm 10.1's `blas_lib_gfx1151.kpack` (`4.7 MiB`) and `hipblaslt/library
 | **4-Stream Concurrent** (4×732 prompt, 4×256 gen) | **Per-Stream Decode (Avg)** | **18.61 tok/s** (`13.65–25.13`) | **46.27 tok/s** (`30.42–53.47`) | **+148.6%** |
 | **4-Stream Concurrent** (4×732 prompt, 4×256 gen) | **Aggregate Completion** | **25.78 tok/s** (`1,024 tok / 39.72 s`) | **30.93 tok/s** (`1,024 tok / 33.11 s`) | **+20.0%** |
 
+### Permanent EROFS RDMA Bake, 2-Rail Dual-Cable Striping & Hill-Climb Scoreboard
+
+1. **Permanent EROFS Rootfs Bake (Slot A + Slot B, Reboot-Verified):**
+   - Baked the rebuilt `thunderbolt_ibverbs.ko` (`CONFIG_INFINIBAND_USER_MEM=1`), `/etc/modprobe.d/strix-rdma-optin.conf` (`options thunderbolt_ibverbs dmabuf_verbs=0 roce_netdev=eno1`), and `/etc/modules-load.d/strix-rdma.conf` permanently into both A/B EROFS rootfs partitions on Node 0 and Node 1.
+   - Verified across cold reboot: all 4 native USB4 RDMA devices (`usb4_rdma0`/`usb4_rdma1` on PCIe USB4 controller `c6:00.5`, `usb4_rdma5`/`usb4_rdma6` on `c6:00.6`) come up `4: ACTIVE` automatically with `dmabuf_verbs=0` and `roce_netdev=eno1`.
+2. **2-Rail Dual-Cable RDMA Striping (`usb4_rdma0` + `usb4_rdma5`):**
+   - Simultaneous 2-rail `uc_oneway` (1 MiB, MTU 4096, depth 4): `18.60 Gb/s` (`usb4_rdma0`) + `18.86 Gb/s` (`usb4_rdma5`) = **`37.46 Gb/s` aggregate** (2× single-rail `uc_oneway` throughput across separate physical USB4 controllers).
+   - Enabled in StrixFold via `TF_COLL_KIND=rdma`, `TF_RDMA_DEVICES=usb4_rdma0,usb4_rdma0`, `TF_RDMA_DEVICES2=usb4_rdma5,usb4_rdma5`, `TF_RDMA_GID_INDEX=1`, `TF_TP_STRIPE=<rank0-ip>`, `TF_COLL_PROXY_STRIPE_KIB=16` (and `64`), plus HIP Graphs (`TF_DS_GRAPHS=1` on Rank 0, `--graphs 1` on Rank 1). Startup handshake confirmed `rdma_proxy second rail on usb4_rdma5 (mtu 5)`.
+3. **Final Hill-Climb Scoreboard (`nixlab-1214-2.9bpw`, TP=2, 2-Rail RDMA + HIP Graphs, `dpm=auto`, 44–54 °C under load):**
+
+| Workload (512 gen tok/stream) | Metric | StrixFold Headline | `strix-os` v2 (2-Rail RDMA + HIP Graphs) | vs Headline |
+|---|---|---|---|---|
+| **1-Stream Coding** (`enable_thinking=false`) | **Drafted Decode** | `52.84 tok/s` | **66.61 tok/s** (`TTFT=0.410 s`) | **+26.1%** |
+| **4-Stream Concurrent Coding** (4×512 = 2,048 gen) | **Combined Decode** | `88.51 tok/s` | **93.98 tok/s** (`92.54 tok/s` agg wall, `22.13 s`) | **+6.2%** |
+| **4-Stream Concurrent Essay** (`thinking=true`, 4×512) | **Combined Decode** | — | **72.15 tok/s** (`71.05 tok/s` agg wall, `28.82 s`) | — |
+| **1-Stream Essay** (`thinking=true`, 512 gen) | **Drafted Decode** | — | **43.40 tok/s** (`55.6%` accept, `2.26` tok/rnd) | — |
+
 ---
 
 ## 4. Linux `7.4.0-rc7` AMD IOMMU `PerfOpt` A/B Test
