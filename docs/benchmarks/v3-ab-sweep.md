@@ -29,3 +29,13 @@ All tests were **100% reboot-free** and ran the exact same two coding prompts:
 2. **Prefill RDMA Slot Sizing (`TF_COLL_SLOT_KIB=16384`):** Expanding `rdma_proxy` slots from `4352 KiB` to `16384 KiB` (`256 MiB` coherent slab) delivered **`+4.9%` prefill** by reducing `tcp_host` fallback.
 3. **HSA Env Vars (`HSA_USE_SVM=0`, `HSA_ENABLE_SDMA=0`, `ROCBLAS_USE_HIPBLASLT=1`):** Zero benefit on StrixFold (`+0.0%` pp / `-0.7%` tg) because StrixFold dispatches AOT HIP/Triton kernels directly. Dropped.
 4. **Combined `v3` Reboot-Free Gain:** **`+7.3%` prefill (`253.97 tok/s`)** and **`+7.0%` decode (`61.36 tok/s`, peak `63.83 tok/s`)** with both nodes cool and symmetric at **`56 °C`**.
+
+---
+
+## Runtime / Sysext Follow-Up Checks
+
+- **TheRock 10.2 (`gfx1151`) Prebuilt Runtime:** Checked `rocm.nightlies.amd.com/v2/gfx1151/rocm-sdk-core/` and `/tarball/`. The latest public `gfx1151` nightly is `7.14.0a20260612`, which is **older** than our currently bundled ROCm `10.1.0` (`libamdhip64.so.7.16.26385`). No newer public 10.2 `gfx1151` prebuilt runtime is published yet.
+- **`pwilkin/rocm-systems` Retained PM4 (`ENABLE_RETAINED_PM4=1`):** Confirmed `ilintar-experiments` (`5bdc7e255d`) is live; deferred full monorepo build to avoid heavy disk usage during active storage cleanup (`/` at 88%).
+- **Baked into `strix-os` v3:**
+  - Opt-in `ryzenadj` `120 / 160 / 140 W` PPT parity added to `rootfs/usr/local/sbin/strix-power-tune.sh` (controlled via `/etc/strix-os/power.conf` `STRIX_RYZENADJ_ENABLE=1`).
+  - `TF_COLL_SLOT_KIB=16384`, `TF_COLL_PROXY_STRIPE_KIB=64`, `TF_DS_AUX=hip`, `TF_DS_GRAPHS=1` baked into `sysext/strixfold-gfx1151/build-sysext.sh` (`/usr/lib/strix/strixfold/defaults.env`).
