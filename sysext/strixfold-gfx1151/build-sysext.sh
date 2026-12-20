@@ -4,6 +4,7 @@
 # a private ROCm 10.0 runtime (/usr/lib/strix/rocm-10.0), and ds-kit assets.
 
 set -euo pipefail
+umask 0022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -131,6 +132,7 @@ main() {
     fi
 
     STAGE_DIR="$(mktemp -d)"
+    chmod 0755 "${STAGE_DIR}"
     mkdir -p \
         "${STAGE_DIR}/usr/bin" \
         "${STAGE_DIR}/${ROCM_REL_DEST}" \

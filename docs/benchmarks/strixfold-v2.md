@@ -13,7 +13,7 @@ This report documents the dual-node bare-metal bring-up of **`strix-os` v2** (Li
 | **Kernel** | Linux `7.3.10` (`strix-max`) | Linux `7.3.10` (`strix-max`) | Linux `7.3.10` |
 | **Cold Boot Time** | **11 s** | **15 s** | — |
 | **BIOS UMA Carveout** | `512 MiB` | `512 MiB` | `1.0 GiB` |
-| **TTM GTT Limit** | `124 GiB` (`32505856` pages) | `120 GiB` (`31457280`; `32505856` staged) | **244 GiB live (248 GiB staged)** |
+| **TTM GTT Limit** | `124 GiB` (`32505856` pages) | `124 GiB` (`32505856` pages) | **248 GiB live** |
 | **Idle `MemAvailable`** | `123 GiB` (`1.3 GiB` OS footprint) | `123 GiB` (`1.2 GiB` OS footprint) | `246 GiB` |
 | **Swap** | `0 B` (`vm.swappiness=0`) | `0 B` (`vm.swappiness=0`) | `0 B` |
 | **`VAR_DATA` Storage** | `838 GiB` ext4 (`noatime`) | `906 GiB` ext4 (`noatime`) | `1.74 TiB` |
@@ -31,7 +31,15 @@ This report documents the dual-node bare-metal bring-up of **`strix-os` v2** (Li
 - **Out-of-Tree Module:** Updated `kernel/rdma/build-strix-rdma.sh` to build `thunderbolt_ibverbs.ko` (`neuhaus/donnerkeule`, GPL-2.0, opt-in blacklisted by default in `/etc/modprobe.d/strix-rdma-optin.conf`).
 - **Dual-Cable Bring-Up:** Loading `thunderbolt_ibverbs` on both nodes automatically bound **4 native InfiniBand RDMA devices** (`usb4_rdma0`, `usb4_rdma1`, `usb4_rdma5`, `usb4_rdma6`, `backend=native`, port state `4: ACTIVE`) across both USB4 cables.
 - **Userspace Verbs:** Bundled `rdma-core` v56.0 + `libusb4_rdma-rdmav34.so` inside `strixfold-gfx1151.raw` (`ibv_get_device_list` enumerates all 4 native devices).
-- **Open Item:** Raw `ibv_reg_mr` currently returns `EOPNOTSUPP` on Linux `7.3.10` (`tbv_reg_user_mr` / `ib_umem_get_va` path); StrixFold dual-box bring-up used `TF_COLL_KIND=proxy` (`tcp_proxy` + `tcp_host`) cleanly while `ibv_reg_mr` is investigated.
+- **Fixed `ibv_reg_mr` `EOPNOTSUPP`:** `thunderbolt_ibverbs.ko` was originally compiled before `CONFIG_INFINIBAND_USER_MEM` was enabled, causing `ib_umem_get_va()` to inline `-EOPNOTSUPP` in `tbv_reg_user_mr()`. Rebuilding against the `7.3.10` tree with `CONFIG_INFINIBAND_USER_MEM=1` and `CONFIG_INFINIBAND_VIRT_DMA=1` (loaded with `dmabuf_verbs=0 roce_netdev=eno1`, GID index `1`) resolved `ibv_reg_mr` cleanly.
+
+### Native USB4 RDMA Microbenchmarks (`usb4_rdma0`, Single Rail, Node 0 ↔ Node 1)
+
+| Transfer | Min | p50 | Avg | Throughput (Min / p50 / Avg) |
+|---|---|---|---|---|
+| **64 B SEND RTT (1,000 iters)** | **12.08 µs** | **15.57 µs** (~7.8 µs one-way) | 17.63 µs | — |
+| **4,096 B SEND RTT (1,000 iters)** | **19.72 µs** | **22.48 µs** | 75.68 µs | — |
+| **1 MiB One-Way SEND (500 iters)** | **244.20 µs** | **249.31 µs** | 276.30 µs | **34.35 / 33.65 / 30.36 Gb/s** |
 
 ---
 
@@ -58,6 +66,33 @@ This report documents the dual-node bare-metal bring-up of **`strix-os` v2** (Li
 | **Swap / KFD Evictions** | **`0 B` / `0` evictions** | **`0 B` / `0` evictions** |
 | **OpenAI HTTP Endpoint (`/v1/models`)** | Live (`dsv41`, `drafts: on`, `context: 8174`, `parallel: 4`) | Worker attached (`29500`) |
 
-### Open Item Before Token-Generation Throughput Numbers
-- During the first prompt forward pass (`hipblasSgemm`), ROCm 10.1 `librocblas.so` returned `hipErrorInvalidDeviceFunction (98)` because the ROCm 10.1 kpack device-code archive (`.kpack`) for `librocblas` was not yet bundled alongside the Tensile `.hsaco`/`.dat` files in `strixfold-gfx1151.raw`.
-- **Next step:** Bundle the ROCm 10.1 `rocblas` `.kpack` archive (or test TheRock 10.2 runtime) into `strixfold-gfx1151.raw`, then record 1-stream & 4-stream drafted decode + prefill tok/s and run the Linux `7.4` (AMD IOMMU PerfOpt) A/B comparison.
+### Live Dual-Box StrixFold Throughput (`nixlab-1214-2.9bpw`, TP=2, Drafted)
+
+Bundling ROCm 10.1's `blas_lib_gfx1151.kpack` (`4.7 MiB`) and `hipblaslt/library/gfx1151/` (`13 MiB`) into `strixfold-gfx1151.raw` (`271 MiB` EROFS, `umask 0022`) resolved `hipErrorInvalidDeviceFunction (98)` on `hipblasSgemm`. Both transports produced bit-for-bit identical output SHAs (`--parallel 4 --context 8192`, drafts=on, greedy, `TF_DS_AUX=hip`, `105 GiB` used / `19 GiB` `MemAvailable` per node, `0 B` swap, `0` KFD evictions).
+
+| Workload | Metric | TCP (`TF_COLL_KIND=proxy`) | Native USB4 RDMA (`TF_COLL_KIND=rdma`, `usb4_rdma0`) | RDMA vs TCP |
+|---|---|---|---|---|
+| **1-Stream** (727 prompt, 256 gen) | **TTFT / Prefill** | `3.617 s` (**200.97 tok/s**) | `3.315 s` (**219.34 tok/s**) | **+9.1%** |
+| **1-Stream** (727 prompt, 256 gen) | **Drafted Decode** | **33.47 tok/s** (`56.4%` accept, `2.78` tok/rnd) | **49.97 tok/s** (`62.8%` accept, `2.75` tok/rnd) | **+49.3%** |
+| **4-Stream Concurrent** (4×732 prompt, 4×256 gen) | **Wall Time / Avg TTFT** | `39.72 s` / `16.610 s` | `33.11 s` / `15.598 s` | **-16.6% wall** |
+| **4-Stream Concurrent** (4×732 prompt, 4×256 gen) | **Per-Stream Decode (Avg)** | **18.61 tok/s** (`13.65–25.13`) | **46.27 tok/s** (`30.42–53.47`) | **+148.6%** |
+| **4-Stream Concurrent** (4×732 prompt, 4×256 gen) | **Aggregate Completion** | **25.78 tok/s** (`1,024 tok / 39.72 s`) | **30.93 tok/s** (`1,024 tok / 33.11 s`) | **+20.0%** |
+
+---
+
+## 4. Linux `7.4.0-rc7` AMD IOMMU `PerfOpt` A/B Test
+
+Built minimal Linux `7.4.0-rc7` with `kernel/configs/strix-halo.fragment` (`3m00s` on 32 cores) and A/B tested on Node 0 via one-shot `systemd-boot` entries (`ttm.pages_limit=32505856`, ROCm 10.1 `libamdhip64.so`).
+
+- **`dmesg` confirmation (IOMMU-ON):** `AMD-Vi: Extended features (0x246577efa2254afa, 0x10): PPR NX GT [5] IA GA PC GA_vAPIC PerfOpt` — AMD IOMMU `PerfOpt` active with `Translated` default domain and `lazy` TLB invalidation.
+
+| HIP Memory / DMA Metric | `7.4.0-rc7` IOMMU-ON (`PerfOpt`) | `7.4.0-rc7` `amd_iommu=off` | Delta |
+|---|---|---|---|
+| **512 MiB Pinned H2D / D2H / D2D** | `88.12 / 86.77 / 106.04 GB/s` | `87.31 / 86.44 / 106.19 GB/s` | **~0% (parity)** |
+| **64 MiB Pinned H2D / D2H / D2D** | `81.85 / 79.80 / 105.10 GB/s` | `86.64 / 87.17 / 104.90 GB/s` | `-5.5% / -8.5% / +0.2%` |
+| **512 MiB Pageable H2D / D2H** | `61.09–64.68 / 61.74–62.15 GB/s` | `65.67 / 66.11 GB/s` | `-1.5% to -7.0%` |
+| **64 MiB Pageable H2D / D2H** | `57.06 / 54.08 GB/s` | `55.94 / 55.14 GB/s` | **~0% (parity)** |
+| **`hipMalloc` + `hipFree` (4 / 64 MiB med)** | `0.164 ms / 0.818 ms` | `0.164 ms / 0.823 ms` | **identical** |
+| **`hipHostRegister` + `Unregister` (64 MiB med)** | `0.352–0.434 ms` | `0.265 ms` | `+0.09–0.17 ms` |
+
+**Takeaway:** Linux `7.4` AMD IOMMU `PerfOpt` eliminates the large-transfer pinned/GTT penalty (512 MiB H2D/D2H/D2D and `hipMalloc`/`hipFree` match `amd_iommu=off`), leaving only a ~5–8% hit on smaller 64 MiB pinned copies / pageable DMA and ~0.1 ms extra on `hipHostRegister`.
