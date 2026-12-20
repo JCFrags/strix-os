@@ -25,6 +25,7 @@ REQUIRED_FILES=(
   "etc/systemd/system/strix-system.slice"
   "etc/systemd/system/strix-usb4-irq.service"
   "etc/systemd/system/strix-power.service"
+  "etc/systemd/system/tmp.mount.d/size.conf"
   "usr/local/sbin/strix-usb4-irq-tune.sh"
   "usr/local/sbin/strix-power-tune.sh"
 )
@@ -102,6 +103,7 @@ stage_overlay() {
            "${stage_dir}/etc/systemd/network" \
            "${stage_dir}/etc/sysctl.d" \
            "${stage_dir}/etc/systemd/system" \
+           "${stage_dir}/etc/systemd/system/tmp.mount.d" \
            "${stage_dir}/usr/local/sbin" \
            "${stage_dir}/var/lib/strix"
 
