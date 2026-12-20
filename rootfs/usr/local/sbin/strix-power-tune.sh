@@ -51,3 +51,14 @@ done
 if [[ "${gpu_count}" -eq 0 ]]; then
   log "info: no writable AMDGPU power_dpm_force_performance_level found; skipping"
 fi
+
+# 4. Ensure BIOS UMA carveout is set to 0 (512 MiB) via AMDGPU sysfs when supported
+for uma_file in /sys/class/drm/card*/device/uma/carveout; do
+  [[ -w "${uma_file}" ]] || continue
+  cur="$(cat "${uma_file}" 2>/dev/null || true)"
+  if [[ "${cur}" != "0" ]]; then
+    if printf '0\n' > "${uma_file}" 2>/dev/null; then
+      log "set ${uma_file}=0 (512 MiB UMA carveout; applies on next reboot)"
+    fi
+  fi
+done
