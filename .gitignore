@@ -1,5 +1,6 @@
 # Build artifacts and staging directories
 build/
+staging/
 out/
 dist/
 *.raw

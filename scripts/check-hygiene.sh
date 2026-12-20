@@ -21,11 +21,9 @@ check_pattern() {
     fi
 }
 
-# Check tracked files (and untracked non-ignored files in our phase 1 dirs)
-FILES="$(find . -maxdepth 4 -type f \
-    -not -path './.git/*' \
-    -not -path './docs/*' \
-    -not -path './scripts/check-hygiene.sh')"
+# Check tracked and untracked non-ignored files (skipping docs/ and this script)
+FILES="$(git ls-files --cached --others --exclude-standard \
+    | grep -Ev '^(docs/|scripts/check-hygiene\.sh$)' || true)"
 
 check_files() {
     local label="$1"

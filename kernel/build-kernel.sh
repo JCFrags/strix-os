@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-KERNEL_VERSION="${KERNEL_VERSION:-7.3.0}"
+KERNEL_VERSION="${KERNEL_VERSION:-7.3.10}"
 KERNEL_SERIES="${KERNEL_SERIES:-v7.x}"
 KERNEL_TARBALL_URL="${KERNEL_TARBALL_URL:-https://cdn.kernel.org/pub/linux/kernel/${KERNEL_SERIES}/linux-${KERNEL_VERSION}.tar.xz}"
 KERNEL_SHA256="${KERNEL_SHA256:-}"
