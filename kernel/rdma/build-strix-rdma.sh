@@ -6,9 +6,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-RDMA_REPO_URL="${RDMA_REPO_URL:-https://github.com/donnerkeule/strix-rdma.git}"
+RDMA_REPO_URL="${RDMA_REPO_URL:-https://github.com/neuhaus/donnerkeule.git}"
 RDMA_REF="${RDMA_REF:-main}"
-RDMA_MODULE_NAME="${RDMA_MODULE_NAME:-strix_rdma}"
+RDMA_MODULE_NAME="${RDMA_MODULE_NAME:-thunderbolt_ibverbs}"
+RDMA_SUBDIR="${RDMA_SUBDIR:-kernel}"
 KERNEL_STAGING_DIR="${KERNEL_STAGING_DIR:-${SCRIPT_DIR}/../staging}"
 KVER="${KVER:-}"
 KDIR="${KDIR:-}"
@@ -66,7 +67,13 @@ if [[ -z "${KVER}" && -f "${KERNEL_STAGING_DIR}/kernel.release" ]]; then
 fi
 
 EFFECTIVE_KVER="${KVER:-<kver>}"
-EFFECTIVE_KDIR="${KDIR:-${KERNEL_STAGING_DIR}/usr/src/linux-headers-${EFFECTIVE_KVER}}"
+if [[ -n "${KDIR}" ]]; then
+    EFFECTIVE_KDIR="${KDIR}"
+elif [[ -n "${KVER}" && -d "${SCRIPT_DIR}/../build/linux-${KVER}" ]]; then
+    EFFECTIVE_KDIR="${SCRIPT_DIR}/../build/linux-${KVER}"
+else
+    EFFECTIVE_KDIR="${KERNEL_STAGING_DIR}/usr/src/linux-headers-${EFFECTIVE_KVER}"
+fi
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
     cat <<EOF
@@ -80,8 +87,8 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
                            activated via 'strix-ctl link usb4-rdma')
 [dry-run] Steps that would run:
   1. Clone/checkout ${RDMA_REPO_URL} @ ${RDMA_REF} into ${BUILD_DIR}/src
-  2. make -C ${EFFECTIVE_KDIR} M=${BUILD_DIR}/src -j${JOBS} modules
-  3. make -C ${EFFECTIVE_KDIR} M=${BUILD_DIR}/src INSTALL_MOD_PATH=${INSTALL_MOD_PATH} INSTALL_MOD_DIR=extra modules_install
+  2. make -C ${EFFECTIVE_KDIR} M=${BUILD_DIR}/src/${RDMA_SUBDIR} -j${JOBS} modules
+  3. make -C ${EFFECTIVE_KDIR} M=${BUILD_DIR}/src/${RDMA_SUBDIR} INSTALL_MOD_PATH=${INSTALL_MOD_PATH} INSTALL_MOD_DIR=extra modules_install
   4. Write ${INSTALL_MOD_PATH}/etc/modprobe.d/strix-rdma-optin.conf
   5. depmod -b ${INSTALL_MOD_PATH} ${EFFECTIVE_KVER}
 EOF
@@ -118,11 +125,13 @@ else
     git -C "${SRC_DIR}" checkout FETCH_HEAD
 fi
 
+MOD_SRC_DIR="${SRC_DIR}${RDMA_SUBDIR:+/${RDMA_SUBDIR}}"
+
 echo "Building ${RDMA_MODULE_NAME} against ${EFFECTIVE_KDIR}..."
-make -C "${EFFECTIVE_KDIR}" M="${SRC_DIR}" -j"${JOBS}" modules
+make -C "${EFFECTIVE_KDIR}" M="${MOD_SRC_DIR}" -j"${JOBS}" modules
 
 echo "Installing module into ${INSTALL_MOD_PATH}/lib/modules/${KVER}/extra/..."
-make -C "${EFFECTIVE_KDIR}" M="${SRC_DIR}" \
+make -C "${EFFECTIVE_KDIR}" M="${MOD_SRC_DIR}" \
     INSTALL_MOD_PATH="${INSTALL_MOD_PATH}" \
     INSTALL_MOD_DIR="extra" \
     modules_install
