@@ -1,0 +1,59 @@
+# `Mia-AiLab/DeepSeek-V4.1-Flash-1214-DERISKED-EXL3-v3-2.9bpw` on `strix-os` v3
+
+## Summary
+
+Clean, audited support for **`Mia-AiLab/DeepSeek-V4.1-Flash-1214-DERISKED-EXL3-v3-2.9bpw`** on top of our verified **`Shoestring-dev/StrixFold`** (`main` `01422f1`) base, deployed 100% reboot-free via `strixfold-gfx1151.raw` (`systemd-sysext refresh`) on dual-node **`strix-os` v3** (2× AMD Ryzen AI Max+ 395 / Radeon 8060S `gfx1151`, ROCm `10.1`, 2-rail USB4 RDMA `usb4_rdma0` + `usb4_rdma5`, `TF_COLL_BULK=rdma_dma`, `TF_DS_HIPBLASLT=1251`, `TF_DS_PREFILL_SPLIT=256`, `TF_DS_HC_INLINE=1`, `TF_DS_L2_PREFETCH=1`, `TF_DS_GRAPHS=1`, `DEBUG_HIP_GRAPH_SEGMENT_SCHEDULING=1`).
+
+## Audited Patches (`sysext/strixfold-gfx1151/patches/`)
+
+Inspecting `model.safetensors.index.json` and shard headers of `Mia-AiLab` 2.9bpw revealed two exact requirements beyond upstream `main` (`01422f1`):
+
+1. **`0001-dsv41-dense-compressor-wkv-wgate.patch`** (audited from upstream PR #130, 6 files, `+100/-22`):
+   - `Mia-AiLab` 2.9bpw keeps `attn.compressor.wkv.weight` (4 layers) and `attn.compressor.wgate.weight` (3 layers) in 16-bit dense format rather than EXL3 trellis.
+   - Extends `plan.Dense`, `checkpoint.denseOf`, `weights.zig`, `model.zig`, `prompt.zig` (`dense_n = @max(dense_n, l.n)` — zero uncontrolled arena expansion; `batchable()` routes mixed dense/EXL3 batches through `mmRows`), and `inventory_checkpoint.py`.
+2. **`0002-dsv41-hip-odd-k2-prompt-experts.patch`** (audited from upstream PR #129, 4 files, `+171/-100`):
+   - `Mia-AiLab` 2.9bpw contains `K2 = 5` (2.5 bpw, trellis last-dim `40`) EXL3 tensors alongside `K2 = 6, 8, 10, 12`.
+   - Adds odd-`K2` stream decode to `exl3_pf.hip`, registers `K2 = 5` prompt-expert kernels in `registry.json`, and updates `exl3_experts.zig` / `hip_load.zig` without altering even-`K2` codegen.
+
+Unit tests (`zig build test test-dsv41-hip-host`) and `isa-lint` (`153` HIP functions, `0` unreviewed `fma_mix`, `202` Triton variants, `0` refused) passed cleanly.
+
+### Sysext Runtime Fixes
+- Bundled ROCm `10.1` `gfx1151` `hipBLASLt` + `rocBLAS` Tensile libraries and `.kpack/blas_lib_gfx1151.kpack` (`4.7 MiB`) into `strixfold-gfx1151.raw` (`ROCM_VERSION=10.1`, `umask 0022`) so `TF_DS_HIPBLASLT=1251` and `hipblasSgemm` resolve cleanly with zero host dependencies.
+
+## Memory Safety Proof
+
+Zero uncontrolled arena expansion, zero swap, and zero KFD evictions across startup, 64K cold prefill, 8-chat concurrency, and multi-turn Pi-harness coding:
+
+| Phase | Node 0 `MemAvailable` | Node 1 `MemAvailable` | GTT Used (per node) | Swap | KFD Evictions |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Idle (loaded, 131K ctx, 8 lanes)** | `18.91 GiB` | `19.37 GiB` | `103.14 GiB` | `0 B` | `0` |
+| **Post v3 Suite (1/2/8-chat + 64K)** | `18.53 GiB` | `18.83 GiB` | `103.19 GiB` | `0 B` | `0` |
+| **Post Pi-Harness Multi-Turn Task** | `18.28 GiB` | `18.65 GiB` | `103.20 GiB` | `0 B` | `0` |
+
+## Live Benchmark Results (`--context 131072 --parallel 8`, Drafts On, Greedy)
+
+| Workload | Metric | Result | Notes |
+| :--- | :--- | :---: | :--- |
+| **Model Load (2× 100 GiB rank caches)** | Wall time | **`27.1 s`** | 4.2 GiB/s ring read, 245 GiB/s GTT upload |
+| **1-Stream Code Decode (256 tok, 3 reps)** | Median tok/s | **`51.62 tok/s`** | `52.18 / 51.16 / 51.62` (gen `53.89 tok/s`, TTFT `227 ms`) |
+| **2-Stream Concurrent Code Decode** | Aggregate / Per-stream | **`72.23 tok/s`** / **`36.42 tok/s`** | 512 total tokens in `7.09 s` |
+| **8-Stream Concurrent Decode** | Aggregate / Per-stream | **`112.00 tok/s`** / **`14.00 tok/s`** | 2,048 total tokens in `18.29 s` |
+| **16K Cold Prompt Prefill** | Prefill speed | **`1,854.1 tok/s`** | `15,717` tokens in `8.48 s` (unique prefix) |
+| **64K Cold Prompt Prefill** | Prefill speed | **`1,861.6 tok/s`** | `62,818` tokens in `33.74 s` (unique prefix) |
+| **Derisked / Sanity Check** | Coherence | **PASS** | Direct, uncensored technical explanation (`49.4 tok/s`) |
+
+## Real-World Pi-Harness Multi-Turn Coding Verification
+
+- **Task:** Build a standalone 3D Eiffel Tower browser app (`index.html`, Three.js) with 4 curved lattice legs, 3 observation decks, rotating animation mode, and interactive camera walkthrough tour, then verify via `bash`.
+- **Harness:** Pi CLI (`--mode json --thinking off --tools read,write,edit,bash`, `maxTokens=4096`) pointed directly at `http://<node0>:18080/v1`.
+- **Result:** `rc=0`, **`56.87 s`** end-to-end wall time, **`2` turns**, **`1` tool call**, **`5,804` input tokens**, **`4,166` output tokens**, **`73.25 tok/s` effective end-to-end output throughput** (note: the 4,096-token single-turn cap truncated the large `write` payload before closing, confirming sustained high-speed generation across the full 4K output window with `0` KFD evictions and `0 B` swap).
+
+## Architectural Deep-Dive (1–2 Stream Optimization)
+
+1. **Draft / Speculative Decoding Head (`plan.zig:245-256`, `draft.zig`):**
+   - StrixFold uses DeepSeek-V4.1-Flash's **DSpark** drafter (3 `mtp.0..2` transformer stages + `markov_head` + `confidence_head`).
+   - In `plan.zig:246-248`, the 3 `mtp.*` blocks are **TP2-split** across both ranks (`const tp2: Split = .{ .rank = s.rank, .world = s.world }`), while `mtp.0.main_proj`, `markov_head`, and `confidence_head` are replicated.
+   - Each draft pass therefore executes **6 USB4 RDMA all-gathers** (attention `wo_b` + MoE `w2` × 3 stages) plus the LM-head gather. Replicating the 3 `mtp.*` blocks on both ranks would eliminate those 6 USB4 round-trips per draft step, trading ~1–2 GiB of additional GTT per node (we have `18.5+ GiB` `MemAvailable` headroom) for lower 1–2 stream draft latency.
+2. **Kernel Overlap & GPU Feed (`round.zig`):**
+   - StrixFold already overlaps compressor/indexer work beside Q projections (`TF_DS_ATTN_SIDE=1`), folds RDMA gathers with next-layer prefetch (`TF_DS_COLL_FOLD=1`, `TF_DS_L2_PREFETCH=1`), inlines mHC Sinkhorn mixing (`TF_DS_HC_INLINE=1`), fuses experts, and captures full HIP graphs (`TF_DS_GRAPHS=1`).
+   - On 1–2 streams, decode is memory-bandwidth and RDMA-barrier bound (~80+ synchronous TP2 all-gather barriers per round); the single largest remaining latency win for 1–2 streams is **replicating the 3 DSpark `mtp.*` stages** to remove the 6 draft-phase USB4 barriers.

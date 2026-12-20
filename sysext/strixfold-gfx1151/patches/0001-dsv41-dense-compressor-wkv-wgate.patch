@@ -1,0 +1,268 @@
+diff --git a/tools/dsv41-hip/inventory_checkpoint.py b/tools/dsv41-hip/inventory_checkpoint.py
+index 286db03c6..af8b0566d 100644
+--- a/tools/dsv41-hip/inventory_checkpoint.py
++++ b/tools/dsv41-hip/inventory_checkpoint.py
+@@ -241,7 +241,7 @@ def dense(prefix, cols=None, rows=None, n=None, k=None):
+         entries.append([f"{prefix}|{str(cols)}|{str(rows)}|dense", "bfloat16", shape, offset, size])
+         offset += size
+ 
+-    # checkpoint.denseOf: a `.weight` in place of the trellis (the 1214 pack keeps these two at 16 bits)
++    # checkpoint.denseOf: a `.weight` in place of the trellis (a projection a pack keeps at 16 bits)
+     is_dense = lambda prefix: prefix + ".weight" in tensors and prefix + ".trellis" not in tensors
+     span = lambda per: (rank * per, (rank + 1) * per)
+     def block(prefix, layer, expert_count):
+@@ -260,12 +260,19 @@ def block(prefix, layer, expert_count):
+             exl3(f"{prefix}.attn.wo_a.slice.{g}", k=heads // groups * hd, n=olora)
+         exl3(prefix + ".attn.wo_b", rows=span(groups // world * olora), n=d)
+         if layer in kv:
+-            exl3(prefix + ".attn.compressor.wkv", k=d)
++            # the compressor's projections, whole on every rank, may be kept at 16 bits
++            if is_dense(prefix + ".attn.compressor.wkv"):
++                dense(prefix + ".attn.compressor.wkv", k=d)
++            else:
++                exl3(prefix + ".attn.compressor.wkv", k=d)
+             plain(prefix + ".attn.compressor.norm.weight")
+             if layer >= len(ratios):
+                 raise InputError("missing compression ratio")
+             if ratios[layer] > 1:
+-                exl3(prefix + ".attn.compressor.wgate", k=d)
++                if is_dense(prefix + ".attn.compressor.wgate"):
++                    dense(prefix + ".attn.compressor.wgate", k=d)
++                else:
++                    exl3(prefix + ".attn.compressor.wgate", k=d)
+         if layer in ix:
+             exl3(prefix + ".attn.indexer.wq_b", k=qlora)
+             plain(prefix + ".attn.indexer.weights_proj.weight", "F32")
+diff --git a/zig/src/families/dsv41/checkpoint.zig b/zig/src/families/dsv41/checkpoint.zig
+index 3184c5679..542641bd9 100644
+--- a/zig/src/families/dsv41/checkpoint.zig
++++ b/zig/src/families/dsv41/checkpoint.zig
+@@ -69,8 +69,8 @@ pub const Shards = struct {
+     }
+ };
+ 
+-/// The blocks whose wo_b, shared expert's w2, indexer wk and Engram wkv the shards hold dense (`.weight` in place of
+-/// `.trellis`; plan.Dense), the target layers' and, with `dspark`, the DSpark stages'.
++/// The blocks whose wo_b, shared w2, indexer wk, Engram wkv and compressor wkv / wgate the shards hold dense (`.weight`
++/// in place of `.trellis`; plan.Dense), the target layers' and, with `dspark`, the DSpark stages'.
+ pub fn denseOf(sh: *const Shards, c: Config, dspark: bool) !plan.Dense {
+     var dn: plan.Dense = .{};
+     const blocks = c.layers + if (dspark and c.dspark_block > 0) c.draft_layers else 0;
+@@ -84,6 +84,8 @@ pub fn denseOf(sh: *const Shards, c: Config, dspark: bool) !plan.Dense {
+         if (sh.get(try std.fmt.bufPrint(&nb, "{s}.ffn.shared_experts.w2.weight", .{p})) != null) dn.shared_w2 |= bit;
+         if (sh.get(try std.fmt.bufPrint(&nb, "{s}.attn.indexer.wk.weight", .{p})) != null) dn.idx_wk |= bit;
+         if (sh.get(try std.fmt.bufPrint(&nb, "{s}.engram.wkv.weight", .{p})) != null) dn.engram_wkv |= bit;
++        if (sh.get(try std.fmt.bufPrint(&nb, "{s}.attn.compressor.wkv.weight", .{p})) != null) dn.comp_wkv |= bit;
++        if (sh.get(try std.fmt.bufPrint(&nb, "{s}.attn.compressor.wgate.weight", .{p})) != null) dn.comp_wgate |= bit;
+     }
+     return dn;
+ }
+@@ -406,20 +408,26 @@ test "denseOf: the blocks whose indexer wk and Engram wkv are `.weight` tensors,
+     const json = "{\"layers.2.attn.indexer.wk.weight\":{\"dtype\":\"BF16\",\"shape\":[1,2],\"data_offsets\":[0,4]}," ++
+         "\"layers.14.engram.wkv.weight\":{\"dtype\":\"BF16\",\"shape\":[1,2],\"data_offsets\":[4,8]}," ++
+         "\"layers.8.attn.indexer.wk.trellis\":{\"dtype\":\"I16\",\"shape\":[1,2],\"data_offsets\":[8,12]}," ++
+-        "\"layers.1.engram.wkv.trellis\":{\"dtype\":\"I16\",\"shape\":[1,2],\"data_offsets\":[12,16]}}";
++        "\"layers.1.engram.wkv.trellis\":{\"dtype\":\"I16\",\"shape\":[1,2],\"data_offsets\":[12,16]}," ++
++        "\"layers.8.attn.compressor.wkv.weight\":{\"dtype\":\"F16\",\"shape\":[1,2],\"data_offsets\":[16,20]}," ++
++        "\"layers.8.attn.compressor.wgate.weight\":{\"dtype\":\"F16\",\"shape\":[1,2],\"data_offsets\":[20,24]}," ++
++        "\"layers.2.attn.compressor.wkv.trellis\":{\"dtype\":\"I16\",\"shape\":[1,2],\"data_offsets\":[24,28]}}";
+     var file: std.ArrayList(u8) = .empty;
+     defer file.deinit(a);
+     var len: [8]u8 = undefined;
+     std.mem.writeInt(u64, &len, json.len, .little);
+     try file.appendSlice(a, &len);
+     try file.appendSlice(a, json);
+-    try file.appendSlice(a, &@as([16]u8, @splat(0)));
++    try file.appendSlice(a, &@as([28]u8, @splat(0)));
+     try tmp.dir.writeFile(io, .{ .sub_path = "model-00001-of-00001.safetensors", .data = file.items });
+     const dir = try std.fs.path.join(a, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+     defer a.free(dir);
+     var sh = try Shards.open(a, io, dir);
+     defer sh.close(io);
+     const dn = try denseOf(&sh, c, false);
++    // layer 8's compressor wkv and wgate dense, layer 2's wkv EXL3
++    try std.testing.expectEqual(@as(u64, 1 << 8), dn.comp_wkv);
++    try std.testing.expectEqual(@as(u64, 1 << 8), dn.comp_wgate);
+     try std.testing.expectEqual(@as(u64, 1 << 2), dn.idx_wk);
+     try std.testing.expectEqual(@as(u64, 1 << 14), dn.engram_wkv);
+     try std.testing.expectEqual(@as(u64, 0), dn.wo_b | dn.shared_w2);
+diff --git a/zig/src/families/dsv41/model.zig b/zig/src/families/dsv41/model.zig
+index ca795f08f..9092da821 100644
+--- a/zig/src/families/dsv41/model.zig
++++ b/zig/src/families/dsv41/model.zig
+@@ -563,7 +563,8 @@ pub const Model = struct {
+         // a checkpoint with dense projections (a fine-tuned pack's wo_b / shared w2, the 1214 pack's indexer wk /
+         // Engram wkv) needs dense.hip's kernels: refused here, not at its first round (a CUDA build has none)
+         for (m.w.layers) |lay| if ((lay.wo_b.dense != 0 or (lay.shared != null and lay.shared.?.w2.dense != 0) or
+-            (lay.idx_wk != null and lay.idx_wk.?.dense != 0) or (lay.engram_wkv != null and lay.engram_wkv.?.dense != 0)) and m.dk == null)
++            (lay.idx_wk != null and lay.idx_wk.?.dense != 0) or (lay.engram_wkv != null and lay.engram_wkv.?.dense != 0) or
++            (lay.comp_wkv != null and lay.comp_wkv.?.dense != 0) or (lay.comp_wgate != null and lay.comp_wgate.?.dense != 0)) and m.dk == null)
+         {
+             std.log.err("layer {d} has a dense projection and the kit has no dense.gemv / dense.swiglu", .{lay.idx});
+             return error.MissingKernel;
+diff --git a/zig/src/families/dsv41/plan.zig b/zig/src/families/dsv41/plan.zig
+index 4095852a4..deedcb0f6 100644
+--- a/zig/src/families/dsv41/plan.zig
++++ b/zig/src/families/dsv41/plan.zig
+@@ -93,14 +93,16 @@ pub const Split = struct {
+ pub const ExpertParts = struct { half: [2]usize, gu: [2]usize, dcols: ?[2]usize };
+ 
+ /// The blocks whose attn.wo_b and ffn.shared_experts.w2 the checkpoint stores dense (a `.weight` tensor, bf16 [N, K],
+-/// in place of the EXL3 parts: a dense pack's layers 10-36), and whose attn.indexer.wk and engram.wkv it does (the
+-/// 1214 pack's, kept at 16 bits): bit i for block i (a DSpark stage j is block layers + j). checkpoint.denseOf reads
+-/// it off the shards; the 1017 EXL3 pack has none.
++/// in place of the EXL3 parts: a dense pack's layers 10-36), and whose attn.indexer.wk, engram.wkv and compressor wkv
++/// / wgate it does (kept at 16 bits): bit i for block i (a DSpark stage j is block layers + j). checkpoint.denseOf
++/// reads it off the shards; the 1017 EXL3 pack has none.
+ pub const Dense = struct {
+     wo_b: u64 = 0,
+     shared_w2: u64 = 0,
+     idx_wk: u64 = 0,
+     engram_wkv: u64 = 0,
++    comp_wkv: u64 = 0,
++    comp_wgate: u64 = 0,
+ 
+     pub fn has(set: u64, i: usize) bool {
+         return i < 64 and (set >> @intCast(i)) & 1 != 0;
+@@ -190,9 +192,16 @@ fn block(b: *Builder, c: Config, s: Split, p: []const u8, i: usize, experts: usi
+         try b.dense(try b.fmt("{s}.attn.wo_b", .{p}), s.woBCols(c), s.range(gl * c.o_lora));
+     } else try b.exl3(try b.fmt("{s}.attn.wo_b", .{p}), s.woBCols(c), s.range(gl * c.o_lora), null, d);
+     if (c.kv_sources.has(i)) {
+-        try b.exl3(try b.fmt("{s}.attn.compressor.wkv", .{p}), null, null, d, null);
++        // the compressor's projections whole on every rank (replicated, as their EXL3 parts are)
++        if (Dense.has(dn.comp_wkv, i)) {
++            try b.dense(try b.fmt("{s}.attn.compressor.wkv", .{p}), null, null);
++        } else try b.exl3(try b.fmt("{s}.attn.compressor.wkv", .{p}), null, null, d, null);
+         try b.plain(try b.fmt("{s}.attn.compressor.norm.weight", .{p}), null);
+-        if (c.ratios[i] > 1) try b.exl3(try b.fmt("{s}.attn.compressor.wgate", .{p}), null, null, d, null);
++        if (c.ratios[i] > 1) {
++            if (Dense.has(dn.comp_wgate, i)) {
++                try b.dense(try b.fmt("{s}.attn.compressor.wgate", .{p}), null, null);
++            } else try b.exl3(try b.fmt("{s}.attn.compressor.wgate", .{p}), null, null, d, null);
++        }
+     }
+     if (c.index_sources.has(i)) {
+         try b.exl3(try b.fmt("{s}.attn.indexer.wq_b", .{p}), null, null, c.q_lora, null);
+@@ -396,3 +405,30 @@ test "1214 dense: the indexer's wk whole and Engram wkv by the rank's input rows
+     }
+     try std.testing.expect(other_wk and other_ekv);
+ }
++
++test "dense compressor: wkv and wgate whole on each rank, one bf16 slice each, in place of their parts" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    var why: @import("config.zig").Why = .{};
++    const c = try @import("config.zig").parse(a, @import("config.zig").test_config, &why);
++    // a kv-source layer with a gate (ratio > 1)
++    var li: usize = 0;
++    while (li < c.layers and !(c.kv_sources.has(li) and c.ratios[li] > 1)) li += 1;
++    try std.testing.expect(li < c.layers);
++    const plain = try wants(a, c, .{ .rank = 0, .world = 2 }, true, .{});
++    const dn: Dense = .{ .comp_wkv = @as(u64, 1) << @intCast(li), .comp_wgate = @as(u64, 1) << @intCast(li) };
++    const w = try wants(a, c, .{ .rank = 0, .world = 2 }, true, dn);
++    try std.testing.expectEqual(plain.len - 2 * 2, w.len);
++    var kb: [96]u8 = undefined;
++    var gb: [96]u8 = undefined;
++    const kv = try std.fmt.bufPrint(&kb, "layers.{d}.attn.compressor.wkv|None|None|dense", .{li});
++    const gate = try std.fmt.bufPrint(&gb, "layers.{d}.attn.compressor.wgate|None|None|dense", .{li});
++    var seen: usize = 0;
++    for (w) |x| {
++        if (std.mem.eql(u8, x.key, kv) or std.mem.eql(u8, x.key, gate)) seen += @intFromBool(x.dtype.? == .bf16 and x.k16 == null);
++        try std.testing.expect(!std.mem.startsWith(u8, x.key, kv[0 .. kv.len - "dense".len]) or std.mem.endsWith(u8, x.key, "|dense"));
++        try std.testing.expect(!std.mem.startsWith(u8, x.key, gate[0 .. gate.len - "dense".len]) or std.mem.endsWith(u8, x.key, "|dense"));
++    }
++    try std.testing.expectEqual(@as(usize, 2), seen);
++}
+diff --git a/zig/src/families/dsv41/prompt.zig b/zig/src/families/dsv41/prompt.zig
+index 3217c7b36..84a0803df 100644
+--- a/zig/src/families/dsv41/prompt.zig
++++ b/zig/src/families/dsv41/prompt.zig
+@@ -664,14 +664,14 @@ pub const Chunk = struct {
+         ch.gxh = try a.take(128 * max_gk * 2);
+         ch.gz = try a.take(@max(max_gz, 1) * 4);
+         {
+-            // a dense indexer wk (the 1214 pack) rounds its fp32 rows to bf16 through dense_y (none: nothing taken)
++            // a dense indexer wk or compressor wkv rounds its fp32 rows to bf16 through dense_y (none: nothing taken)
+             var dense_n: usize = 0;
+-            for (e.w.layers) |lay| {
+-                const l = lay.idx_wk orelse continue;
++            for (e.w.layers) |lay| for ([_]?weights.Linear{ lay.idx_wk, lay.comp_wkv }) |ol| {
++                const l = ol orelse continue;
+                 if (l.dense != 0) dense_n = @max(dense_n, l.n);
+-            }
+-            if (e.w.dspark) |ds| for (ds.blocks) |lay| {
+-                const l = lay.idx_wk orelse continue;
++            };
++            if (e.w.dspark) |ds| for (ds.blocks) |lay| for ([_]?weights.Linear{ lay.idx_wk, lay.comp_wkv }) |ol| {
++                const l = ol orelse continue;
+                 if (l.dense != 0) dense_n = @max(dense_n, l.n);
+             };
+             if (dense_n != 0) {
+@@ -807,7 +807,7 @@ pub fn groupedZ(e: *const Engine, ch: *const Chunk, gz: u64, m: usize, ls: []con
+     var off: usize = 0;
+     for (ls, 0..) |l, i| {
+         if (l.dense != 0) {
+-            // a dense member (the 1214 pack's indexer wk, Engram wkv): dense.zig's GEMV, no rotated rows
++            // a dense member (indexer wk, Engram wkv, compressor wkv / wgate): dense.zig's GEMV, no rotated rows
+             try denseRows(e, ch, m, l, xs[i], ldxs[i], outs[i], ldos[i], types[i]);
+             continue;
+         }
+@@ -1007,8 +1007,18 @@ pub fn mm(e: *const Engine, ch: *const Chunk, l: weights.Linear, x: u64, ldx: us
+     try mmRows(e, ch, ch.n, l, x, ldx, out, out_type, os);
+ }
+ 
++/// Whether exl3_prefill.matmulBatch can take the batch: a dense member has no EXL3 K2 to unpack.
++fn batchable(ls: []const weights.Linear) bool {
++    for (ls) |l| if (l.dense != 0) return false;
++    return true;
++}
++
+ /// Batched prompt mm for 2..4 dense EXL3 projections sharing the same row count (> 128).
+ fn mmBatch(e: *const Engine, ch: *const Chunk, ls: []const weights.Linear, xs: []const u64, ldxs: []const usize, outs: []const u64, out_types: []const tri_markov.OutType, oss: []const usize) !void {
++    if (!batchable(ls)) {
++        for (ls, xs, ldxs, outs, out_types, oss) |li, x, ldx, out, ot, os| try mmRows(e, ch, ch.n, li, x, ldx, out, ot, os);
++        return;
++    }
+     try exl3_prefill.matmulBatch(e.pf, e.t, ch.ws, ls, xs, .bf16, ldxs, outs, out_types, oss, ch.n);
+ }
+ 
+@@ -2220,6 +2230,16 @@ pub fn endLayer(ch: *Chunk) void {
+     std.mem.swap(u64, &ch.pre, &ch.pre_f);
+ }
+ 
++test "a prompt batch with a 16-bit dense member goes through mmRows, not the EXL3 batch" {
++    const q: weights.Linear = .{ .words = 1, .suh = 2, .svh = 3, .k = 4096, .n = 1024, .k2 = 4 };
++    var c = q;
++    c.k2 = 0;
++    c.dense = 0x1000;
++    try std.testing.expect(batchable(&.{ q, q }));
++    try std.testing.expect(!batchable(&.{ q, c }));
++    try std.testing.expect(!batchable(&.{ c, c }));
++}
++
+ test "hd ** -0.5 as the served build passes it" {
+     try std.testing.expectEqual(@as(u32, 0x3d3504f3), @as(u32, @bitCast(scale(512))));
+ }
+diff --git a/zig/src/families/dsv41/weights.zig b/zig/src/families/dsv41/weights.zig
+index 5a3314320..7b354310b 100644
+--- a/zig/src/families/dsv41/weights.zig
++++ b/zig/src/families/dsv41/weights.zig
+@@ -766,9 +766,15 @@ const Loader = struct {
+             lay.wo_b.plan_n = @intCast(c.hidden);
+         }
+         if (c.kv_sources.has(i)) {
+-            lay.comp_wkv = try L.linear(try std.fmt.bufPrint(&nb, "{s}.attn.compressor.wkv", .{p}), null, null);
++            // the compressor's projections may be kept at 16 bits (plan.Dense comp_wkv / comp_wgate)
++            var cb: [256]u8 = undefined;
++            const cw = try std.fmt.bufPrint(&nb, "{s}.attn.compressor.wkv", .{p});
++            lay.comp_wkv = if (L.has(try plan.partKey(&cb, cw, null, null, "dense"))) try L.dense(cw, null, null) else try L.linear(cw, null, null);
+             lay.comp_norm = try L.plain(try std.fmt.bufPrint(&nb, "{s}.attn.compressor.norm.weight", .{p}), null);
+-            if (c.ratios[i] > 1) lay.comp_wgate = try L.linear(try std.fmt.bufPrint(&nb, "{s}.attn.compressor.wgate", .{p}), null, null);
++            if (c.ratios[i] > 1) {
++                const cg = try std.fmt.bufPrint(&nb, "{s}.attn.compressor.wgate", .{p});
++                lay.comp_wgate = if (L.has(try plan.partKey(&cb, cg, null, null, "dense"))) try L.dense(cg, null, null) else try L.linear(cg, null, null);
++            }
+         }
+         if (c.index_sources.has(i)) {
+             lay.idx_wq_b = try L.linear(try std.fmt.bufPrint(&nb, "{s}.attn.indexer.wq_b", .{p}), null, null);
