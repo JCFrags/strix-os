@@ -21,6 +21,15 @@ Matched single-node A/B trials on **AMD Strix Halo (`gfx1151`, 128 GiB LPDDR5X-8
 | Trial C (`max_cstate=2`) | **`max_cstate=2`, `pcie_aspm=off`**, `dpm=auto`, `gov=perf`, `THP=always` | `2.5 s` | `3,617.1 tok/s` (`4.530 s`) | `52.61 tok/s` (`2.414 s`) | Best decode with `THP=always` |
 | **Trial E (`THP=madvise`)** | **`max_cstate=2`, `pcie_aspm=off`, `dpm=auto`, `gov=perf`, `THP=madvise`** | **`2.5 s`** | **`3,637.4 tok/s` (`4.504 s`)** | **`52.62 tok/s` (`2.413 s`)** | **Winner: fastest 16K decode + fastest warm load + +2.25 GiB free RAM** |
 
+## 4. Bare-Metal `strix-pack` + `strix-load-bench` (`O_DIRECT`) NVMe Throughput
+
+Measured on the target NVMe (`VAR_DATA`, ext4, cold page cache `drop_caches=3`, 2 MiB-aligned `.strixpack` format):
+
+| Payload | Mode | Bytes Read | Elapsed | Throughput | Projected 100 GiB Cold Load |
+|---|---|---|---|---|---|
+| 2 GiB test shard | `pread+O_DIRECT` | `2,147,483,648` | `0.341 s` | **`5.87 GiB/s`** | `~17.0 s` |
+| Real 8.06 GB EXL3 shard | `pread+O_DIRECT` | `8,061,452,288` | `1.324 s` | **`5.67 GiB/s`** | **`~17.6 s`** (zero page-cache pollution) |
+
 ## 3. Verified Architectural Takeaways
 
 1. **Shared-PPT APUs (`gfx1151`) punish `power_dpm_force_performance_level=high`:** Leaving GPU DPM on `auto` gained **+2.9% 16K decode** (`51.09` → `52.55 tok/s`) by letting the SMU dynamically allocate full PPT to the GPU.
