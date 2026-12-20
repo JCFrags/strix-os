@@ -1,0 +1,13 @@
+[Unit]
+Description=strix-os USB4/NHI IRQ Affinity and CPU Wake Tuning
+After=systemd-networkd.service
+Wants=systemd-networkd.service
+
+[Service]
+Type=oneshot
+Slice=strix-system.slice
+ExecStart=/usr/local/sbin/strix-usb4-irq-tune.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

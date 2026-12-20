@@ -1,0 +1,12 @@
+# cgroup v2 memory guardrail slice for background services, SSH, and telemetry.
+# Prevents non-inference workloads from triggering KFD MMU-notifier eviction
+# livelocks on unified memory systems.
+[Unit]
+Description=strix-os Background System Guardrail Slice
+Before=slices.target
+
+[Slice]
+MemoryAccounting=yes
+MemoryHigh=3G
+MemoryMax=4G
+MemorySwapMax=0

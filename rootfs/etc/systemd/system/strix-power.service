@@ -1,0 +1,12 @@
+[Unit]
+Description=strix-os Performance Power and GPU DPM Profile
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+Slice=strix-system.slice
+ExecStart=/usr/local/sbin/strix-power-tune.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

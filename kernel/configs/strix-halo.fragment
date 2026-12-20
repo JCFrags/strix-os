@@ -1,0 +1,71 @@
+# strix-os minimal Linux 7.3/7.4 Kconfig fragment for AMD Strix Halo (gfx1151)
+# Applied over x86_64 defconfig via scripts/kconfig/merge_config.sh
+
+# --- Core Platform & Boot ---
+CONFIG_EFI=y
+CONFIG_EFI_STUB=y
+CONFIG_EFIVAR_FS=y
+CONFIG_MODULES=y
+CONFIG_MODULE_UNLOAD=y
+CONFIG_PCI_MSI=y
+CONFIG_AMD_IOMMU=y
+CONFIG_AMD_PMC=y
+CONFIG_X86_AMD_PSTATE=y
+CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+CONFIG_NO_HZ_FULL=y
+
+# --- AMD Strix Halo GPU / ROCm KFD (in-tree amdgpu, no DKMS) ---
+CONFIG_DRM=y
+CONFIG_DRM_AMDGPU=m
+CONFIG_HSA_AMD=y
+CONFIG_DRM_AMDGPU_USERPTR=y
+CONFIG_DRM_AMDGPU_CIK=n
+CONFIG_DRM_AMDGPU_SI=n
+
+# --- Memory, Hugepages & KFD Guardrails ---
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_CGROUP_CPUACCT=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_TRANSPARENT_HUGEPAGE=y
+CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y
+# CONFIG_ZRAM is not set
+# CONFIG_HIBERNATION is not set
+
+# --- Storage & Immutable A/B Rootfs ---
+CONFIG_IO_URING=y
+CONFIG_NVME_CORE=y
+CONFIG_BLK_DEV_NVME=y
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_ZIP=y
+CONFIG_OVERLAY_FS=y
+CONFIG_EXT4_FS=y
+CONFIG_XFS_FS=y
+CONFIG_VFAT_FS=y
+CONFIG_TMPFS=y
+CONFIG_TMPFS_POSIX_ACL=y
+
+# --- Dual-Node USB4 & Networking ---
+CONFIG_USB4=y
+CONFIG_USB4_NET=m
+CONFIG_MPTCP=y
+# CONFIG_INFINIBAND_RXE is not set
+
+# --- Strip Desktop, Audio, Wireless, Gaming & Legacy Bloat ---
+# CONFIG_SOUND is not set
+# CONFIG_SND is not set
+# CONFIG_BT is not set
+# CONFIG_WLAN is not set
+# CONFIG_WIRELESS is not set
+# CONFIG_NFC is not set
+# CONFIG_RFKILL is not set
+# CONFIG_DRM_NOUVEAU is not set
+# CONFIG_DRM_I915 is not set
+# CONFIG_DRM_XE is not set
+# CONFIG_DRM_RADEON is not set
+# CONFIG_INPUT_JOYSTICK is not set
+# CONFIG_INPUT_TABLET is not set
+# CONFIG_INPUT_TOUCHSCREEN is not set
+# CONFIG_MEDIA_SUPPORT is not set
+# CONFIG_PARPORT is not set
+# CONFIG_PRINTK_INDEX is not set

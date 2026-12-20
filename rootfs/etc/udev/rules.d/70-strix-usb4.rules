@@ -1,0 +1,12 @@
+# Deterministic bring-up for dual-cable USB4 / thunderbolt_net data-plane links.
+# Avoids boot-time enumeration races by matching on DRIVER=="thunderbolt-net"
+# and interface name patterns, marking them for systemd-networkd, and triggering
+# IRQ affinity + CPU wake tuning once carrier/link appears.
+
+ACTION=="add|change", SUBSYSTEM=="net", DRIVERS=="thunderbolt-net", \
+  ENV{ID_NET_MANAGED_BY}="systemd-networkd", \
+  TAG+="systemd", \
+  ENV{SYSTEMD_WANTS}+="strix-usb4-irq.service"
+
+ACTION=="add|change", SUBSYSTEM=="net", KERNEL=="thunderbolt*|en*", DRIVERS=="thunderbolt-net", \
+  RUN+="/usr/bin/networkctl reconfigure %k"

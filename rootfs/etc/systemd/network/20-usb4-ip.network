@@ -1,0 +1,18 @@
+# Dual-cable USB4 IP data-plane links (thunderbolt_net)
+# Configured for 40 Gbps Gen3x2 jumbo-frame transport and MPTCP.
+[Match]
+Driver=thunderbolt-net
+
+[Link]
+MTUBytes=9000
+RequiredForOnline=no
+
+[Network]
+LinkLocalAddressing=ipv4
+IPv6AcceptRA=no
+LLMNR=no
+MulticastDNS=no
+ConfigureWithoutCarrier=yes
+
+[IPv4LL]
+RouteMetric=50

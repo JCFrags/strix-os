@@ -1,0 +1,18 @@
+# Build artifacts and staging directories
+build/
+out/
+dist/
+*.raw
+*.img
+*.erofs
+*.tar.xz
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Editor / OS
+.DS_Store
+*.swp

@@ -1,0 +1,12 @@
+# Dedicated management Ethernet interface (SSH, control plane, health checks)
+[Match]
+Name=eno1
+
+[Network]
+DHCP=yes
+IPv6AcceptRA=yes
+
+[DHCPv4]
+RouteMetric=100
+UseDNS=yes
+UseNTP=yes
