@@ -1,0 +1,46 @@
+[Unit]
+Description=Strix OS Crucible Inference Engine (AOT gfx1151)
+Documentation=https://github.com/strix-os/strix-os
+After=strix-power.service strix-usb4-irq.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Slice=strix-engine.slice
+
+# Memory & OOM protection for large GTT/VRAM allocations on Strix Halo
+LimitMEMLOCK=infinity
+LimitNOFILE=1048576
+OOMScoreAdjust=-500
+
+# Private ROCm 7.2.4 runtime (isolated from host updates) & KV disk restore
+Environment=ROCM_PATH=/usr/lib/strix/rocm-7.2.4
+Environment=LD_LIBRARY_PATH=/usr/lib/strix/rocm-7.2.4/lib
+Environment=HSA_OVERRIDE_GFX_VERSION=11.5.1
+Environment=GPU_MAX_HEAP_SIZE=100
+Environment=STRIX_KV_CACHE_DIR=/var/lib/strix/kv-cache
+Environment=STRIX_MODEL_DIR=/var/lib/strix/models
+EnvironmentFile=-/etc/strix/crucible.env
+
+ExecStart=/usr/bin/crucible-server \
+    --host 0.0.0.0 \
+    --port 8080 \
+    --model-dir /var/lib/strix/models \
+    --kv-cache-dir /var/lib/strix/kv-cache
+
+Restart=on-failure
+RestartSec=3
+
+# Hardening (retaining /dev/kfd, /dev/dri, and /var/lib/strix access)
+SupplementaryGroups=render video
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/strix/kv-cache /var/lib/strix/models
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Strix OS Inference Engine Slice
+Documentation=man:systemd.slice(5)
+Before=slices.target
+
+[Slice]
+# Dedicated cgroup v2 slice for the inference engine.
+# Unbounded memory relative to strix-system.slice (capped at 4G) so KFD/TTM
+# allocations are never evicted by background/SSH/telemetry processes.
+CPUAccounting=true
+MemoryAccounting=true
+IOAccounting=true
+TasksAccounting=true
+
+CPUWeight=1000
+IOWeight=1000
+MemoryMax=infinity
+MemoryHigh=infinity
+MemorySwapMax=0

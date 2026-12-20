@@ -6,6 +6,8 @@ dist/
 *.img
 *.erofs
 *.tar.xz
+*.strixpack
+tools/strix-pack/bench/strix-load-bench
 
 # Python
 __pycache__/
