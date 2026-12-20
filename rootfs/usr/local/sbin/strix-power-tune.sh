@@ -36,12 +36,13 @@ if [[ "${gov_count}" -gt 0 ]]; then
   log "set scaling_governor=performance on ${gov_count} CPUs"
 fi
 
-# 3. AMDGPU DPM force performance level -> high
+# 3. AMDGPU DPM performance level -> auto (on shared-PPT Strix Halo APUs,
+# forcing 'high' wastes shared PPT headroom; 'auto' measured +2.9% faster 16K decode)
 gpu_count=0
 for dpm_file in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
   [[ -w "${dpm_file}" ]] || continue
-  if printf 'high\n' > "${dpm_file}" 2>/dev/null; then
-    log "set ${dpm_file}=high"
+  if printf 'auto\n' > "${dpm_file}" 2>/dev/null; then
+    log "set ${dpm_file}=auto"
     gpu_count=$(( gpu_count + 1 ))
   else
     log "warning: failed to write ${dpm_file}"
