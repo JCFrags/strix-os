@@ -237,6 +237,18 @@ index deedcb0..e5503ef 100644
          const last = try b.fmt("mtp.{d}", .{c.draft_layers - 1});
          try b.exl3("mtp.0.main_proj", null, null, c.dspark_taps.len * c.hidden, c.hidden);
          try b.plain("mtp.0.main_norm.weight", null);
+diff --git a/zig/src/families/dsv41/prompt.zig b/zig/src/families/dsv41/prompt.zig
+index 84a0803..099640c 100644
+--- a/zig/src/families/dsv41/prompt.zig
++++ b/zig/src/families/dsv41/prompt.zig
+@@ -656,6 +656,7 @@ pub const Chunk = struct {
+                 kv[j] = lay.wkv;
+                 kv_k += lay.wkv.k;
+             }
++            if (ds.blocks_peer) |bp| for (bp) |lay| try layerLinears(e, &ch, a, lay, &max_gk, &max_gz);
+             max_gk = @max(max_gk, kv_k);
+             max_gz = @max(max_gz, exl3_linear.zFloats(kv[0..ds.blocks.len], 128));
+             try addLinear(e, &ch, a, ds.main_proj, &max_gk, &max_gz);
 diff --git a/zig/src/families/dsv41/weights.zig b/zig/src/families/dsv41/weights.zig
 index 7b35431..8bf4aae 100644
 --- a/zig/src/families/dsv41/weights.zig

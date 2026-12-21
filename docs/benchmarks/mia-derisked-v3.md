@@ -56,4 +56,25 @@ Zero uncontrolled arena expansion, zero swap, and zero KFD evictions across star
    - Each draft pass therefore executes **6 USB4 RDMA all-gathers** (attention `wo_b` + MoE `w2` × 3 stages) plus the LM-head gather. Replicating the 3 `mtp.*` blocks on both ranks would eliminate those 6 USB4 round-trips per draft step, trading ~1–2 GiB of additional GTT per node (we have `18.5+ GiB` `MemAvailable` headroom) for lower 1–2 stream draft latency.
 2. **Kernel Overlap & GPU Feed (`round.zig`):**
    - StrixFold already overlaps compressor/indexer work beside Q projections (`TF_DS_ATTN_SIDE=1`), folds RDMA gathers with next-layer prefetch (`TF_DS_COLL_FOLD=1`, `TF_DS_L2_PREFETCH=1`), inlines mHC Sinkhorn mixing (`TF_DS_HC_INLINE=1`), fuses experts, and captures full HIP graphs (`TF_DS_GRAPHS=1`).
-   - On 1–2 streams, decode is memory-bandwidth and RDMA-barrier bound (~80+ synchronous TP2 all-gather barriers per round); the single largest remaining latency win for 1–2 streams is **replicating the 3 DSpark `mtp.*` stages** to remove the 6 draft-phase USB4 barriers.
+
+## Replicated DSpark A/B Experiment (`0003-dsv41-replicated-dspark.patch`)
+
+We implemented and benchmarked **opt-in Replicated DSpark (`TF_DS_DSPARK_REP=1`)** in `0003-dsv41-replicated-dspark.patch` (4 files: `plan.zig`, `weights.zig`, `draft.zig`, `prompt.zig`, `+219/-22`), replicating only the TP2-split tensors (`wq_b`, `wo_a`, `wo_b`, `experts`) of `mtp.0..2` on both ranks so all 6 synchronous USB4 RDMA all-gathers per draft pass are eliminated while keeping the exact `[2, R, D]` accumulation layout.
+
+### Exact Greedy Parity Proof
+- **7 / 7 bit-exact SHA-256 token digest matches** between `TF_DS_DSPARK_REP=0` and `TF_DS_DSPARK_REP=1` across warmup, all three 1-stream 256-token code reps (`370e0d3b4197`, `49b6525c06bb`, `765d16c508c4`), both 2-stream concurrent streams (`7da9b4000335`, `2cca06161d9b`), and 64K cold prefill (`1e9c6044cb6e`).
+
+### Matched Before/After Bare-Metal Results (Same Binary, Same Caches, 2-Rail USB4 RDMA)
+
+| Metric | TP2-Split (`TF_DS_DSPARK_REP=0`) | Replicated (`TF_DS_DSPARK_REP=1`) | Delta |
+| :--- | :---: | :---: | :---: |
+| **1-Stream Code Decode (256 tok, median of 3)** | **`54.54 tok/s`** (`54.54 / 54.60 / 52.20`, gen `57.46`) | `51.88 tok/s` (`53.76 / 51.88 / 51.01`, gen `54.43`) | `-2.66 tok/s (-4.9%)` |
+| **2-Stream Concurrent Code (2× 256 tok)** | **`72.65 tok/s`** agg (`38.32`/stream, `7.047 s`) | `70.74 tok/s` agg (`37.52`/stream, `7.238 s`) | `-1.91 tok/s (-2.6%)` |
+| **64K Cold Prompt Prefill (`62,422` tok)** | `1,776.1 tok/s` (`35.15 s` TTFT) | `1,779.4 tok/s` (`35.08 s` TTFT) | `+0.2%` (parity) |
+| **Pi-Harness 3D Eiffel Tower (`maxTokens=4096`)** | `56.87 s` (`73.25 tok/s` eff, 2 turns) | `62.46 s` (`68.69 tok/s` eff, 3 turns, 2 tools, 4,290 tok) | `-6.2%` |
+| **GTT Used (per node, idle)** | **`103.14 GiB`** | `106.44 GiB` | `+3.30 GiB` |
+| **Idle `MemAvailable` (Node 0 / Node 1)** | **`18.88 / 19.32 GiB`** | `15.54 / 15.74 GiB` | `-3.34 / -3.58 GiB` |
+| **Swap / KFD Evictions** | `0 B` / `0` | `0 B` / `0` | Clean |
+
+### Takeaway
+On our **2-rail 40 Gbps USB4 RDMA** link, the 6 small draft all-gathers (`[R=5, D=5120]` fp32 = `100 KiB` each) are far cheaper than doubling local LPDDR5X DRAM reads (`256 GB/s` single-node vs `512 GB/s` aggregate TP2) for the 3 `mtp.0..2` stages. We therefore keep **`TF_DS_DSPARK_REP=0` (TP2-split) as the default** on `strix-os` v3 and retain `TF_DS_DSPARK_REP=1` as an opt-in knob for higher-latency interconnects (e.g. 10GbE TCP).
