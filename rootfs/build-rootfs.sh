@@ -4,6 +4,7 @@
 # ttm.pages_limit / ttm.page_pool_size for the target host memory, and builds
 # a read-only EROFS image via mkfs.erofs.
 set -euo pipefail
+umask 0022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOTFS_DIR="${SCRIPT_DIR}"
@@ -22,6 +23,7 @@ REQUIRED_FILES=(
   "etc/systemd/network/10-mgmt-eno1.network"
   "etc/systemd/network/20-usb4-ip.network"
   "etc/sysctl.d/90-strix-os.conf"
+  "etc/systemd/journald.conf.d/90-strix-os.conf"
   "etc/systemd/system/strix-system.slice"
   "etc/systemd/system/strix-usb4-irq.service"
   "etc/systemd/system/strix-power.service"
@@ -98,10 +100,12 @@ stage_overlay() {
   local stage_dir="$1"
   local ttm_pages="$2"
 
+  chmod 0755 "${stage_dir}"
   mkdir -p "${stage_dir}/boot/loader/entries" \
            "${stage_dir}/etc/udev/rules.d" \
            "${stage_dir}/etc/systemd/network" \
            "${stage_dir}/etc/sysctl.d" \
+           "${stage_dir}/etc/systemd/journald.conf.d" \
            "${stage_dir}/etc/systemd/system" \
            "${stage_dir}/etc/systemd/system/tmp.mount.d" \
            "${stage_dir}/usr/local/sbin" \

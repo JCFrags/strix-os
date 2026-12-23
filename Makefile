@@ -17,7 +17,7 @@ hygiene:
 	@./scripts/check-hygiene.sh
 
 lint:
-	@shellcheck scripts/*.sh kernel/*.sh kernel/rdma/*.sh rootfs/*.sh rootfs/usr/local/sbin/*.sh sysext/crucible-gfx1151/*.sh
+	@shellcheck scripts/*.sh kernel/*.sh kernel/rdma/*.sh rootfs/*.sh rootfs/usr/local/sbin/*.sh sysext/crucible-gfx1151/*.sh sysext/strixfold-gfx1151/*.sh
 
 kernel-check:
 	@./kernel/build-kernel.sh --dry-run
@@ -29,6 +29,8 @@ rootfs-check:
 sysext-check:
 	@./sysext/crucible-gfx1151/build-sysext.sh --check
 	@./sysext/crucible-gfx1151/build-sysext.sh --dry-run
+	@./sysext/strixfold-gfx1151/build-sysext.sh --check
+	@./sysext/strixfold-gfx1151/build-sysext.sh --dry-run
 
 test:
 	@python3 -m unittest discover -s tools/strix-ctl/tests -v

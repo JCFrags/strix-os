@@ -1,6 +1,6 @@
 [Unit]
 Description=strix-os Performance Power and GPU DPM Profile
-After=systemd-udevd.service
+After=systemd-udevd.service systemd-udev-settle.service
 
 [Service]
 Type=oneshot

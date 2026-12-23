@@ -68,7 +68,7 @@ class StrixCtlTestCase(unittest.TestCase):
         _write(
             p.proc_root / "cmdline",
             "BOOT_IMAGE=/vmlinuz amd_iommu=off amd_pstate=active "
-            "processor.max_cstate=1 transparent_hugepage=always "
+            "processor.max_cstate=1 transparent_hugepage=madvise "
             "amdgpu.gpu_recovery=1 ttm.pages_limit=31457280 ttm.page_pool_size=31457280\n",
         )
         _write(p.proc_root / "sys" / "vm" / "swappiness", "0\n")
@@ -159,7 +159,7 @@ class StrixCtlTestCase(unittest.TestCase):
 
     def test_doctor_usb4_rdma_mode_passes_when_loaded(self) -> None:
         _write(self.paths.link_mode_file, "usb4-rdma\n")
-        _write(self.paths.proc_root / "modules", "amdgpu 123 0 - Live 0x0\nstrix_rdma 456 0 - Live 0x0\n")
+        _write(self.paths.proc_root / "modules", "amdgpu 123 0 - Live 0x0\nthunderbolt_ibverbs 456 0 - Live 0x0\n")
         code, data = cmd_doctor(self.paths)
         self.assertEqual(code, 0)
         by_name = {c["name"]: c for c in data["checks"]}
@@ -172,7 +172,7 @@ class StrixCtlTestCase(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(data["mode"], "usb4-ip")
         self.assertTrue(data["modules"]["thunderbolt_net"])
-        self.assertFalse(data["modules"]["strix_rdma"])
+        self.assertFalse(data["modules"]["thunderbolt_ibverbs"])
 
     def test_link_usb4_rdma_blocked_when_iommu_on(self) -> None:
         _write(self.paths.proc_root / "cmdline", "amd_pstate=active transparent_hugepage=always\n")
@@ -200,7 +200,7 @@ class StrixCtlTestCase(unittest.TestCase):
         self.assertEqual(data["mode"], "usb4-rdma")
         self.assertEqual(
             runner.calls,
-            [["modprobe", "-r", "thunderbolt_net"], ["modprobe", "strix_rdma"]],
+            [["modprobe", "-r", "thunderbolt_net"], ["modprobe", "thunderbolt_ibverbs"]],
         )
         self.assertEqual(self.paths.link_mode_file.read_text(encoding="utf-8").strip(), "usb4-rdma")
 
@@ -210,7 +210,7 @@ class StrixCtlTestCase(unittest.TestCase):
         self.assertEqual(data2["mode"], "usb4-ip")
         self.assertEqual(
             runner2.calls,
-            [["modprobe", "-r", "strix_rdma"], ["modprobe", "thunderbolt_net"]],
+            [["modprobe", "-r", "thunderbolt_ibverbs"], ["modprobe", "thunderbolt_net"]],
         )
         self.assertEqual(self.paths.link_mode_file.read_text(encoding="utf-8").strip(), "usb4-ip")
 

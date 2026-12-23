@@ -106,6 +106,11 @@ if [[ ! -d "${EFFECTIVE_KDIR}" ]]; then
     exit 1
 fi
 
+if [[ -f "${EFFECTIVE_KDIR}/.config" ]] && ! grep -q '^CONFIG_INFINIBAND_USER_MEM=y$' "${EFFECTIVE_KDIR}/.config"; then
+    echo "Error: CONFIG_INFINIBAND_USER_MEM=y is required in ${EFFECTIVE_KDIR}/.config for ibv_reg_mr support" >&2
+    exit 1
+fi
+
 for tool in git make; do
     if ! command -v "${tool}" >/dev/null 2>&1; then
         echo "Error: required tool not found: ${tool}" >&2

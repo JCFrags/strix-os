@@ -21,9 +21,12 @@ check_pattern() {
     fi
 }
 
-# Check tracked and untracked non-ignored files (skipping docs/ and this script)
+# Check tracked and untracked non-ignored files (skipping docs/ except RELEASE-WRITEUP.md, and this script)
 FILES="$(git ls-files --cached --others --exclude-standard \
     | grep -Ev '^(docs/|scripts/check-hygiene\.sh$)' || true)"
+if [[ -f "docs/RELEASE-WRITEUP.md" ]]; then
+    FILES="${FILES}"$'\n'"docs/RELEASE-WRITEUP.md"
+fi
 
 check_files() {
     local label="$1"

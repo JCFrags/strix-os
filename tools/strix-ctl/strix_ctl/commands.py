@@ -143,8 +143,8 @@ def cmd_doctor(paths: SystemPaths) -> tuple[int, dict[str, Any]]:
     thp_val = cmdline.get("transparent_hugepage")
     add_check(
         "kernel_transparent_hugepage",
-        thp_val == "always",
-        f"transparent_hugepage={thp_val}" if thp_val is not None else "transparent_hugepage not set (expected always)",
+        thp_val == "madvise",
+        f"transparent_hugepage={thp_val}" if thp_val is not None else "transparent_hugepage not set (expected madvise)",
     )
 
     ttm_raw = cmdline.get("ttm.pages_limit")
@@ -174,12 +174,16 @@ def cmd_doctor(paths: SystemPaths) -> tuple[int, dict[str, Any]]:
 
     # 5. USB4 link state
     if link_mode == "usb4-rdma":
-        rdma_loaded = "strix_rdma" in modules or "donnerkeule" in modules
+        rdma_loaded = (
+            "thunderbolt_ibverbs" in modules
+            or "strix_rdma" in modules
+            or "donnerkeule" in modules
+        )
         ok = rdma_loaded and is_iommu_off(cmdline)
         detail = (
-            "usb4-rdma active (module loaded, amd_iommu=off)"
+            "usb4-rdma active (thunderbolt_ibverbs loaded, amd_iommu=off)"
             if ok
-            else "usb4-rdma requires strix_rdma module loaded and amd_iommu=off"
+            else "usb4-rdma requires thunderbolt_ibverbs module loaded and amd_iommu=off"
         )
         add_check("usb4_link_state", ok, detail)
     else:
@@ -239,7 +243,11 @@ def cmd_link(
             "iommu_off": iommu_off,
             "modules": {
                 "thunderbolt_net": "thunderbolt_net" in modules,
-                "strix_rdma": "strix_rdma" in modules or "donnerkeule" in modules,
+                "thunderbolt_ibverbs": (
+                    "thunderbolt_ibverbs" in modules
+                    or "strix_rdma" in modules
+                    or "donnerkeule" in modules
+                ),
             },
             "interfaces": usb4_ifaces,
         }
@@ -256,13 +264,13 @@ def cmd_link(
 
     if action == "usb4-ip":
         commands = [
-            ["modprobe", "-r", "strix_rdma"],
+            ["modprobe", "-r", "thunderbolt_ibverbs"],
             ["modprobe", "thunderbolt_net"],
         ]
     elif action == "usb4-rdma":
         commands = [
             ["modprobe", "-r", "thunderbolt_net"],
-            ["modprobe", "strix_rdma"],
+            ["modprobe", "thunderbolt_ibverbs"],
         ]
     else:
         return 1, {"action": action, "ok": False, "error": f"unsupported link action: {action}"}

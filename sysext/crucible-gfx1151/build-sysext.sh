@@ -4,6 +4,7 @@
 # runtime (/usr/lib/strix/rocm-7.2.4), and hardened systemd units.
 
 set -euo pipefail
+umask 0022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UNITS_DIR="${SCRIPT_DIR}/units"

@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-KERNEL_VERSION="${KERNEL_VERSION:-7.3.10}"
+KERNEL_VERSION="${KERNEL_VERSION:-7.4}"
 KERNEL_SERIES="${KERNEL_SERIES:-v7.x}"
 KERNEL_TARBALL_URL="${KERNEL_TARBALL_URL:-https://cdn.kernel.org/pub/linux/kernel/${KERNEL_SERIES}/linux-${KERNEL_VERSION}.tar.xz}"
 KERNEL_SHA256="${KERNEL_SHA256:-}"
@@ -83,7 +83,7 @@ validate_fragment() {
         "CONFIG_CGROUPS=y"
         "CONFIG_MEMCG=y"
         "CONFIG_TRANSPARENT_HUGEPAGE=y"
-        "CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y"
+        "CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y"
         "CONFIG_MPTCP=y"
         "CONFIG_NVME_CORE=y"
         "CONFIG_BLK_DEV_NVME=y"
