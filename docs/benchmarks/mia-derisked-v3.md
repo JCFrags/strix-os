@@ -78,3 +78,20 @@ We implemented and benchmarked **opt-in Replicated DSpark (`TF_DS_DSPARK_REP=1`)
 
 ### Takeaway
 On our **2-rail 40 Gbps USB4 RDMA** link, the 6 small draft all-gathers (`[R=5, D=5120]` fp32 = `100 KiB` each) are far cheaper than doubling local LPDDR5X DRAM reads (`256 GB/s` single-node vs `512 GB/s` aggregate TP2) for the 3 `mtp.0..2` stages. We therefore keep **`TF_DS_DSPARK_REP=0` (TP2-split) as the default** on `strix-os` v3 and retain `TF_DS_DSPARK_REP=1` as an opt-in knob for higher-latency interconnects (e.g. 10GbE TCP).
+
+## Upstream `e7495f5` (`HEAD_ARGMAX` + `FILL_ROUNDS`) + PR #135 A/B Results
+
+Rebuilt `strixfold-gfx1151.raw` (`ROCM_VERSION=10.1`, `umask 0022`, `13` HIP + `159` Triton objects, `357` kernels) from `Shoestring-dev/StrixFold` `e7495f5` with PR #135 (prefix-cached image rows, commits `2f767ed` + `68537c6`) cherry-picked cleanly, and deployed 100% reboot-free (`systemd-sysext refresh` + `strixfold-rank1`/`strixfold-rank0` restart) on dual-node `strix-os` v3 (`Linux 7.3.10`, `--parallel 2 --context 262144 --vision-max-images 256`, `TF_DS_IMAGE_TOKENS=65536`, `TF_DS_DSPARK_REP=0`).
+
+### Matched Before/After Bare-Metal Results (`mia-derisked-2.9bpw`)
+
+| Workload | Prior Baseline (`01422f1`, Pre-`HEAD_ARGMAX`) | `e7495f5` (`HEAD_ARGMAX` + `FILL_ROUNDS`) + PR #135 | Delta |
+| :--- | :---: | :---: | :---: |
+| **1-Stream Greedy Code (256 tok, median of 3)** | `54.54 tok/s` (gen `57.46`) | **`63.02 tok/s`** (`65.98 / 59.40 / 63.02`, gen **`69.59 tok/s`**) | **`+15.5%`** |
+| **1-Stream Sampled (`T=0.7, top_k=40`)** | N/A | **`57.56 tok/s`** (`57.52 / 57.56 / 61.75`, gen **`64.31 tok/s`**) | Live (`HEAD_ARGMAX`) |
+| **2-Stream Concurrent Code (2× 256 tok)** | `72.65 tok/s` agg (`38.32`/stream) | **`81.13 tok/s`** agg (**`42.25 tok/s`** / stream, `6.310 s`) | **`+11.7%`** |
+| **16K Cold Prompt Prefill** | `1,854.1 tok/s` (`15,717` tok) | `1,672.1 tok/s` (`14,365` tok in `8.59 s` TTFT) | `-9.8%` |
+| **64K Cold Prompt Prefill** | `1,861.6 tok/s` (`62,818` tok) | `1,729.4 tok/s` (`57,265` tok in `33.11 s` TTFT) | `-7.1%` |
+| **Prefix-Cached Multi-Turn Vision (PR #135)** | — | **PASS** (Turn 1 `244` tok / `0.88 s`, Turn 2 `517` tok / `1.48 s`, accurate visual recognition) | Verified live |
+| **Post-Suite `MemAvailable` (Node 0 / Node 1)** | `18.88 / 19.32 GiB` (131K) | `15.88 / 17.41 GiB` (2×256K + Vision) | `0 B` swap |
+| **GTT Used (Node 0 / Node 1)** | `103.14 / 103.14 GiB` | `105.45 / 104.20 GiB` | Clean |
